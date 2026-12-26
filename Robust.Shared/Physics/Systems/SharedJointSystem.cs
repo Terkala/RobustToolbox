@@ -640,10 +640,7 @@ public abstract partial class SharedJointSystem : EntitySystem
             if (contact.EntityA == joint.BodyAUid ||
                 contact.EntityB == joint.BodyAUid)
             {
-                // Starlight-start: Queue the contact for the next collide pass. CollideContacts is the
-                // only reader of this flag, including when both bodies are asleep.
-                _physics.FlagContactForFilter(contact);
-                // Starlight-end
+                _physics.FlagContactForFilter(contact); // Starlight-edit: Queue the contact for the next collide pass. CollideContacts is the only reader of this flag, including when both bodies are asleep.
             }
         }
     }

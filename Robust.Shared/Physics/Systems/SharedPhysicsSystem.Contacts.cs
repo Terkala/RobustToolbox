@@ -37,7 +37,7 @@ using Microsoft.Extensions.ObjectPool;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
-using Robust.Shared.Physics; // Starlight
+using Robust.Shared.Physics; // Starlight-edit: Collide caches body transforms as Physics.Transform.
 using Robust.Shared.Physics.Collision;
 using Robust.Shared.Physics.Collision.Shapes;
 using Robust.Shared.Physics.Components;
@@ -169,9 +169,11 @@ public abstract partial class SharedPhysicsSystem
 
         contact.Manifold.PointCount = 0;
         // Starlight-start
-        contact.Generated = false;
         DebugTools.Assert(!contact.QueuedForCollide);
-        DebugTools.Assert(!contact.InIslandGraph);
+        contact.Generated = false;
+        contact.QueuedForCollide = false;
+        contact.CollidePrev = null;
+        contact.CollideNext = null;
         // Starlight-end
 
         //FPE: We only set the friction and restitution if we are not destroying the contact
@@ -313,7 +315,7 @@ public abstract partial class SharedPhysicsSystem
             WakeBody(entB.Owner, body: bodyB);
         }
 
-        EnqueueCollide(contact); // Starlight
+        EnqueueCollide(contact); // Starlight-edit: New contacts have to enter the collide queue.
     }
 
     /// <summary>
@@ -360,10 +362,7 @@ public abstract partial class SharedPhysicsSystem
         var aUid = contact.EntityA;
         var bUid = contact.EntityB;
         contact.Flags |= ContactFlags.Deleting;
-        // Starlight-start
-        DequeueCollide(contact);
-        UnlinkIslandContact(contact);
-        // Starlight-end
+        DequeueCollide(contact); // Starlight-edit: Destroyed contacts leave the collide queue before they return to the pool.
 
         if (contact.IsTouching)
         {
@@ -406,7 +405,7 @@ public abstract partial class SharedPhysicsSystem
         _contactPool.Return(contact);
     }
 
-    // Starlight-Start: walk the collide queue instead of every contact.
+    // Starlight-start: walk the collide queue instead of every contact.
     // _transformStamp marks this pass so each body transform is built once.
     // Sleeping pairs are marked generated and removed. Awake pairs are processed until both are asleep.
     internal void CollideContacts()
@@ -608,9 +607,6 @@ public abstract partial class SharedPhysicsSystem
             if ((live.Flags & (ContactFlags.Deleting | ContactFlags.Deleted)) != 0)
                 continue;
 
-            // Island build only needs hard touching contacts. Keep that list in step with the manifold.
-            SyncIslandContact(live);
-
             // It's possible the contact was disabled above if DestroyContact lead to even more being destroyed.
             if (!live.Enabled)
                 continue;
@@ -624,7 +620,7 @@ public abstract partial class SharedPhysicsSystem
         ArrayPool<Transform>.Shared.Return(transformsA);
         ArrayPool<Transform>.Shared.Return(transformsB);
     }
-    // Starlight-End
+    // Starlight-end
 
     internal void RunContactEvents(ContactStatus status, Contact contact, FixedArray4<Vector2> worldPoint)
     {
@@ -680,7 +676,7 @@ public abstract partial class SharedPhysicsSystem
         }
     }
 
-    private void BuildManifolds(Contact[] contacts, int count, ContactStatus[] status, FixedArray4<Vector2>[] worldPoints, Transform[] transformsA, Transform[] transformsB) // Starlight
+    private void BuildManifolds(Contact[] contacts, int count, ContactStatus[] status, FixedArray4<Vector2>[] worldPoints, Transform[] transformsA, Transform[] transformsB) // Starlight-edit: Manifold generation reuses the transforms cached for this collide pass.
     {
         if (count == 0)
             return;
@@ -737,11 +733,11 @@ public abstract partial class SharedPhysicsSystem
 
         public void Execute(int index)
         {
-            Physics.UpdateContact(Contacts, index, Status, Wake, WorldPoints, TransformsA, TransformsB); // Starlight
+            Physics.UpdateContact(Contacts, index, Status, Wake, WorldPoints, TransformsA, TransformsB); // Starlight-edit: Pass the cached transforms into the parallel contact update.
         }
     }
 
-    private void UpdateContact(Contact[] contacts, int index, ContactStatus[] status, bool[] wake, FixedArray4<Vector2>[] worldPoints, Transform[] transformsA, Transform[] transformsB) // Starlight
+    private void UpdateContact(Contact[] contacts, int index, ContactStatus[] status, bool[] wake, FixedArray4<Vector2>[] worldPoints, Transform[] transformsA, Transform[] transformsB) // Starlight-edit: Read the cached transforms instead of rebuilding them per contact.
     {
         var contact = contacts[index];
 

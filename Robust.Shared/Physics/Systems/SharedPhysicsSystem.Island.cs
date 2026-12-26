@@ -306,10 +306,13 @@ public abstract partial class SharedPhysicsSystem
 
     private void Solve(float frameTime, float dtRatio, float invDt, bool prediction)
     {
-        // Starlight - start
+        // Starlight-start
         if (!prediction)
+        {
+            WakeClippingRecoveryRetries(frameTime);
             _clippingRecoverySolveIndex++;
-        // Starlight - end
+        }
+        // Starlight-end
 
         _islands.Clear();
         var phaseStart = PhaseTimestamp();
@@ -911,7 +914,10 @@ public abstract partial class SharedPhysicsSystem
         }
 
         island.PositionSolved = false;
-        var contactsOkay = false; // Starlight 
+
+        // Starlight - start
+        var contactsOkay = false;
+        // Starlight - end
 
         for (var i = 0; i < data.PositionIterations; i++)
         {
@@ -982,7 +988,9 @@ public abstract partial class SharedPhysicsSystem
 
                     if (body.BodyType == BodyType.Static) continue;
 
-                    if (!RestingThisStep(body, bodyEnt.Comp2, solvedPositions[offset + i], solvedAngles[offset + i], data)) // Starlight-edit: A body leaving a wall has no velocity while the position solver is still moving it.
+                    // Starlight-start: SleepTime still follows velocity so clipping recovery can start.
+                    // RestingThisStep only blocks the actual sleep while the solver is still moving the body.
+                    if (!VelocityResting(body, data))
                     {
                         SetSleepTime(body, 0f);
                     }
@@ -991,10 +999,13 @@ public abstract partial class SharedPhysicsSystem
                         SetSleepTime(body, body.SleepTime + data.FrameTime);
                     }
 
-                    if (body.SleepTime >= data.TimeToSleep && island.PositionSolved)
+                    if (body.SleepTime >= data.TimeToSleep &&
+                        island.PositionSolved &&
+                        RestingThisStep(body, bodyEnt.Comp2, solvedPositions[offset + i], solvedAngles[offset + i], data))
                     {
                         sleepStatus[offset + i] = true;
                     }
+                    // Starlight-end
                 }
             }
         }
@@ -1004,6 +1015,7 @@ public abstract partial class SharedPhysicsSystem
             if (!prediction && data.SleepAllowed)
             {
                 var minSleepTime = float.MaxValue;
+                var allResting = true; // Starlight-edit: Sleep waits until every body in the island is resting this step.
 
                 for (var i = 0; i < bodyCount; i++)
                 {
@@ -1014,7 +1026,9 @@ public abstract partial class SharedPhysicsSystem
 
                     if (body.BodyType == BodyType.Static) continue;
 
-                    if (!RestingThisStep(body, bodyEnt.Comp2, solvedPositions[offset + i], solvedAngles[offset + i], data)) // Starlight-edit: A body leaving a wall has no velocity while the position solver is still moving it.
+                    // Starlight-start: SleepTime still follows velocity so clipping recovery can start.
+                    // RestingThisStep only blocks the actual sleep while the solver is still moving the body.
+                    if (!VelocityResting(body, data))
                     {
                         SetSleepTime(body, 0f);
                         minSleepTime = 0.0f;
@@ -1024,16 +1038,23 @@ public abstract partial class SharedPhysicsSystem
                         SetSleepTime(body, body.SleepTime + data.FrameTime);
                         minSleepTime = MathF.Min(minSleepTime, body.SleepTime);
                     }
+
+                    if (!RestingThisStep(body, bodyEnt.Comp2, solvedPositions[offset + i], solvedAngles[offset + i], data))
+                        allResting = false;
+                    // Starlight-end
                 }
 
+                // Starlight-start: A stopped body stuck in a wall can sleep after clipping recovery has tried or cooled down.
                 if (minSleepTime >= data.TimeToSleep &&
-                    (island.PositionSolved || CanSleepWithUnsolvedStaticContacts(in island))) // Starlight-edit: A stopped body stuck in a wall can sleep even though that overlap never solves.
+                    allResting &&
+                    (island.PositionSolved || CanSleepStuckIsland(in island)))
                 {
                     for (var i = 0; i < island.Bodies.Count; i++)
                     {
                         sleepStatus[offset + i] = true;
                     }
                 }
+                // Starlight-end
             }
         }
 
