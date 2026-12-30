@@ -535,9 +535,10 @@ public partial class SharedPhysicsSystem
         else
             RemoveSleepBody((uid, body, Transform(uid)));
 
-        RefreshQueuedContacts(body); // Starlight-edit: A wake has to pull existing contacts back into collide. Sleep drops pairs whose other body is idle.
-
         // Starlight-start
+        // A wake has to pull existing contacts back into collide. Sleep drops pairs whose other body is idle.
+        RefreshQueuedContacts(body);
+
         if (body.Awake)
             ForgetSleepingClippingRecovery(uid);
         else
